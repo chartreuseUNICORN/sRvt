@@ -77,7 +77,32 @@ internal static class Samples
         }
     });
 
-    internal static (string, Node) Material(string key, string name) => (key, new Node { Class = Db + "Material", Category = "OST_Materials", Name = name });
+    /// <summary>The appearance of a material: a kind that cannot be created.</summary>
+    internal static (string, Node) Asset(string key, string name) => (key, new Node { Class = Db + "AppearanceAssetElement", Category = "OST_Materials", Name = name });
+
+    internal static (string, Node) Material(string key, string name, string? asset = null, string? pattern = null)
+    {
+        var node = new Node { Class = Db + "Material", Category = "OST_Materials", Name = name, Members = { ["Name"] = ValueNode.FromString(name) } };
+        if (asset is not null) node.Members["AppearanceAssetId"] = ValueNode.FromRef(asset);
+        if (pattern is not null) node.Members["SurfaceForegroundPatternId"] = ValueNode.FromRef(pattern);
+        return (key, node);
+    }
+
+    internal static (string, Node) FillPattern(string key, string name, bool solid = false) => (key, new Node
+    {
+        Class = Db + "FillPatternElement",
+        Name = name,
+        Members =
+        {
+            ["Name"] = ValueNode.FromString(name),
+            ["GetFillPattern"] = ValueNode.FromObject(Db + "FillPattern", new Dictionary<string, ValueNode>
+            {
+                ["Name"] = ValueNode.FromString(name),
+                ["Target"] = ValueNode.FromEnum(Db + "FillPatternTarget", "Drafting"),
+                ["IsSolidFill"] = ValueNode.FromBool(solid)
+            })
+        }
+    });
 
     internal static (string, Node) View(string key, string className, string viewType, bool template, params string[] filters) => (key, new Node
     {

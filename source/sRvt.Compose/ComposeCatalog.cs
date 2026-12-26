@@ -8,7 +8,9 @@ namespace sRvt.Compose;
 /// <summary>An object of a capture that Compose can create.</summary>
 /// <param name="Key">For <see cref="ComposeRequest"/>.</param>
 /// <param name="ElementId">The number Revit shows, taken from the end of the <c>UniqueId</c>. In a workshared model it can be an earlier one. Null for a line style, which is a category and no element.</param>
-public sealed record ComposeCandidate(string Key, string Class, string? Name, long? ElementId, SupportRow Support)
+/// <param name="InPart">Whether it refers to something that Compose cannot create, so that it is made without that if the target lacks it.</param>
+/// <param name="NeedsTarget">Whether one of those is needed to create it, so that it is not made at all if the target lacks that.</param>
+public sealed record ComposeCandidate(string Key, string Class, string? Name, long? ElementId, SupportRow Support, bool InPart = false, bool NeedsTarget = false)
 {
     /// <summary>The name and the element id, for a list.</summary>
     public string Label => (string.IsNullOrEmpty(Name) ? "(no name)" : Name)
@@ -23,7 +25,8 @@ public sealed record CandidateClass(string Class, string Title, int Total, IRead
 
 /// <summary>An object of the capture that a candidate refers to.</summary>
 /// <param name="CanCreate">Whether Compose can create it too. Otherwise the target must have it.</param>
-public sealed record CandidateUse(string Key, string? Class, string? Name, bool CanCreate);
+/// <param name="Required">Whether the candidate cannot be created without it. Otherwise only the reference is lost.</param>
+public sealed record CandidateUse(string Key, string? Class, string? Name, bool CanCreate, bool Required);
 
 /// <summary>What a capture holds that Compose can create, to choose from.</summary>
 /// <remarks>
@@ -51,6 +54,13 @@ public sealed class ComposeCatalog
                 _byKey.Add(pair.Key, new ComposeCandidate(pair.Key, node.Class!, node.Name, id, support));
             else if (node.Class != CompanionObjects.Class)
                 _others.Add((node.Name, id));
+        }
+
+        foreach (var key in _byKey.Keys.ToList())
+        {
+            var missing = Uses(key).Where(u => !u.CanCreate).ToList();
+            if (missing.Count > 0)
+                _byKey[key] = _byKey[key] with { InPart = true, NeedsTarget = missing.Any(u => u.Required) };
         }
 
         _classes = _byKey.Values.GroupBy(c => c.Class, StringComparer.Ordinal)
@@ -89,15 +99,17 @@ public sealed class ComposeCatalog
         return _others.Count(o => Matches(o.Name, o.ElementId, words));
     }
 
-    /// <summary>The objects of the capture that a candidate refers to, once each, by class and name. Built-in ones are left out.</summary>
+    /// <summary>The objects of the capture that a candidate refers to, once each, by class and name. What every document has is left out.</summary>
     public IReadOnlyList<CandidateUse> Uses(string key)
     {
         if (Candidate(key) is not { } candidate) return Array.Empty<CandidateUse>();
 
         return NodeRefs.Of(candidate.Support.Comparable(_source.Nodes[key]))
-            .Where(r => !r.Raw && r.Target != key).Select(r => r.Target).Distinct(StringComparer.Ordinal)
-            .Where(t => _source.Nodes.TryGetValue(t, out var node) && node is not null && !BuiltInRefs.IsBuiltIn(t) && node.Class != CompanionObjects.Class)
-            .Select(t => new CandidateUse(t, _source.Nodes[t].Class, _source.Nodes[t].Name, _byKey.ContainsKey(t)))
+            .Where(r => !r.Raw && r.Target != key).GroupBy(r => r.Target, StringComparer.Ordinal)
+            .Where(g => _source.Nodes.TryGetValue(g.Key, out var node) && node is not null && !BuiltInRefs.IsBuiltIn(g.Key)
+                && node.Class != CompanionObjects.Class && !ComposeSupport.Of(node).InEveryDocument)
+            .Select(g => new CandidateUse(g.Key, _source.Nodes[g.Key].Class, _source.Nodes[g.Key].Name, _byKey.ContainsKey(g.Key),
+                g.Any(r => candidate.Support.IsConstruction(r.Member))))
             .OrderBy(u => u.Class, StringComparer.Ordinal).ThenBy(u => u.Name, StringComparer.OrdinalIgnoreCase).ThenBy(u => u.Key, StringComparer.Ordinal)
             .ToList();
     }

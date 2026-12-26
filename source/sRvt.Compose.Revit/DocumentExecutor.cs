@@ -15,7 +15,7 @@ namespace sRvt.Compose.Revit;
 /// <remarks>
 /// <para>
 /// <b>Run in Revit 2024</b> for levels, level types, text note types, line styles and line patterns, on
-/// 2026-12-25. Parameter filters have not run yet. It compiles for 2022 to 2026, and the parts without Revit have tests. The
+/// 2026-12-25. Parameter filters, fill patterns and materials have not run yet. It compiles for 2022 to 2026, and the parts without Revit have tests. The
 /// dev command <c>ComposeCheckCommand</c> is the proof to run.
 /// </para>
 /// <para>
@@ -50,7 +50,7 @@ public sealed class DocumentExecutor : IComposeExecutor
         // reported as missing in the target.
         _manifest.KeptMethods = null;
         _reader = new ElementReader(document, _manifest);
-        _values = new ObjectBinder(new BinderOptions(_reader.ReadValue, ApiType) { Convert = FromReference });
+        _values = new ObjectBinder(new BinderOptions(_reader.ReadValue, ApiType) { Convert = FromReference, Catalog = ComposeBindings.Create() });
         _binder = new ElementBinder(typeof(Document), _values)
         {
             Makers = _ => new object[] { _document.Settings.Categories },
@@ -84,7 +84,10 @@ public sealed class DocumentExecutor : IComposeExecutor
         if (type is null || !(typeof(Element).IsAssignableFrom(type) || typeof(Category).IsAssignableFrom(type)))
             throw new NotSupportedException($"{step.Node.Class ?? "An object without a class"} is not a class of elements or categories in this Revit version.");
 
-        var made = _binder.Create(type, _document, step.Node.Members, out var duplicated);
+        var duplicated = false;
+        var made = NamedFactory.Create(type, _document, step.Node.Name) is ElementId madeId
+            ? _document.GetElement(madeId)
+            : _binder.Create(type, _document, step.Node.Members, out duplicated);
         if (made is Category category)
         {
             // Its graphics styles may not be there before.
@@ -178,6 +181,10 @@ public sealed class DocumentExecutor : IComposeExecutor
             return ElementId.InvalidElementId;
         if (value.Kind != ValueKinds.Ref || value.Ref is not { } key)
             return null;
+
+        // A rule tells which parameter it tests, but not through what: this is the only public way.
+        if (target == typeof(FilterableValueProvider))
+            return FromReference(value, typeof(ElementId)) is ElementId parameter ? new ParameterValueProvider(parameter) : null;
 
         if (target != typeof(ElementId))
         {

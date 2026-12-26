@@ -223,8 +223,8 @@ proven safe.
 
 ### Checking Compose
 
-`sRvt.Addin.Dev.ComposeCheckCommand` composes the levels, level types, text note types, line styles and
-line patterns of a capture into new documents, which it closes without saving: once, again with the
+`sRvt.Addin.Dev.ComposeCheckCommand` composes the levels, level types, text note types, line styles, line
+patterns, fill patterns and materials of a capture into new documents, which it closes without saving: once, again with the
 returned remap, the levels alone with what they refer to, with one planted failure of each
 kind, and all or nothing. Add it to `commands` in `hotreload.json` in the same shape as `serialize`. It reads:
 
@@ -237,7 +237,8 @@ Revit sees a variable only if it was set before Revit started. The report's firs
 `PASS` or `FAIL`, says how many of each kind were created, and counts the differences and unmet
 references. Those are listed and do not fail the check, except in the values it reads directly: a
 level's name, elevation and type, the writable parameters of a level type or text note type, a line
-style's weight, colour and pattern, and a line pattern's segments.
+style's weight, colour and pattern, a line pattern's segments, a fill pattern's grids, and a material's
+colour, transparency, class and surface pattern. Parameter filters are not in the check.
 
 A kind that the source has but the check could not prove is a `FAIL`, marked `not proven`. Either none
 was created, because the new document has them all already (use a capture with line styles of its own),

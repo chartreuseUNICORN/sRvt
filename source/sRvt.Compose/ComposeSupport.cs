@@ -54,6 +54,9 @@ public sealed record SupportRow(string Kind, string? ClassName, SupportLevel Lev
     /// </summary>
     public string? NoRoute { get; init; }
 
+    /// <summary>Every document has it, so an object that refers to it lacks nothing.</summary>
+    public bool InEveryDocument { get; init; }
+
     /// <summary>Tells kinds of one class apart; null when the class is enough.</summary>
     internal Func<Node, bool>? Applies { get; init; }
 
@@ -110,7 +113,7 @@ public sealed class ComposeNotSupportedException : NotSupportedException
 /// <remarks>
 /// <para>
 /// <b>Tested in Revit 2024</b> with the check of <c>sRvt.Compose.Revit</c>: levels on 2026-12-18, and levels, level
-/// types, text note types, line styles and line patterns on 2026-12-25. No other row has run in Revit. What they claim
+/// types, text note types, line styles and line patterns on 2026-12-25. No other row has run in Revit, so not fill patterns and materials either. What they claim
 /// comes from issue 21 and the API documentation for 2022 to 2026.
 /// </para>
 /// <para>
@@ -197,6 +200,25 @@ public static class ComposeSupport
         new SupportRow("line pattern", Db + "LinePatternElement", SupportLevel.Supported)
         {
             ConstructionMembers = new[] { "GetLinePattern" }
+        },
+
+        // Revit refuses to make one, and matching finds the target's own (KeyRules).
+        Unsupported("solid fill pattern", Db + "FillPatternElement", "Every document has its own, and Revit does not make another.") with
+        {
+            InEveryDocument = true,
+            Applies = node => Member(node, "GetFillPattern")?.Members is { } fill
+                && fill.TryGetValue("IsSolidFill", out var solid) && solid?.AsBool == true
+        },
+        new SupportRow("fill pattern", Db + "FillPatternElement", SupportLevel.Supported)
+        {
+            ConstructionMembers = new[] { "GetFillPattern" }
+        },
+        new SupportRow("material", Db + "Material", SupportLevel.SupportedWithLimitations)
+        {
+            Limitations = new[]
+            {
+                "Its appearance, and its physical and thermal properties, are assets that are not created: without one of the same name in the target, the material has none."
+            }
         },
 
         // Without the parameters its rules name, a filter would select other elements, so they are

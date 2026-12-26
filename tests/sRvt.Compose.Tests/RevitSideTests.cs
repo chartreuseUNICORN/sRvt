@@ -8,6 +8,29 @@ public class RevitSideTests
 {
     private readonly Document _document = new();
 
+    private static class Brick
+    {
+        public static ElementId Create(Document document, string name) => name == "used" ? throw new ArgumentException("in use") : new ElementId(7);
+    }
+
+    private static class Beam
+    {
+        public static string Create(Document document, string name) => name;
+    }
+
+    [Fact]
+    public void A_factory_that_returns_an_id_is_called_with_the_name()
+    {
+        NamedFactory.Create(typeof(Brick), _document, "new")!.Value.Should().Be(7);
+        NamedFactory.Create(typeof(Beam), _document, "new").Should().BeNull("it returns no id");
+        NamedFactory.Create(typeof(string), _document, "new").Should().BeNull();
+
+        var used = () => NamedFactory.Create(typeof(Brick), _document, "used");
+        var nameless = () => NamedFactory.Create(typeof(Brick), _document, null);
+        used.Should().Throw<ArgumentException>();
+        nameless.Should().Throw<NotSupportedException>();
+    }
+
     [Fact]
     public void A_warning_is_dismissed_and_kept_for_the_result()
     {

@@ -8,7 +8,7 @@ public class ComposeFlowTests
 {
     private readonly FakeDocument _target = new();
     private readonly List<(string Instruction, string Text)> _shown = [];
-    private DocumentCapture _source = Capture(LevelOfType("a", "Level 1", "head"), LevelType("head", "Head"), Material("m", "Brick"));
+    private DocumentCapture _source = Capture(LevelOfType("a", "Level 1", "head"), LevelType("head", "Head"), Asset("m", "Brick"));
 
     [Fact]
     public void What_was_chosen_is_created_and_reported()
@@ -26,7 +26,29 @@ public class ComposeFlowTests
         Run(_ => new ComposeChoices(["a"], createDependencies: false));
 
         _target.Nodes.Should().ContainSingle();
-        _shown.Single().Text.Should().StartWith("Created, but not the same").And.Contain("refers to what the document lacks: members['GetTypeId']");
+        _shown.Single().Text.Should().StartWith("Created, but not the same").And.Contain("left out, because the document lacks it: LevelType 'Head'");
+    }
+
+    [Fact]
+    public void A_material_is_created_without_the_appearance_that_the_document_lacks()
+    {
+        _source = Capture(Material("brick", "Brick", "look", "hatch"), Asset("look", "Brick look"), FillPattern("hatch", "Diagonal"));
+
+        Run(_ => new ComposeChoices(["brick"], createDependencies: true));
+
+        _shown.Single().Instruction.Should().Be("2 created");
+        _shown.Single().Text.Should().Contain("left out, because the document lacks it: AppearanceAssetElement 'Brick look'").And.NotContain("different:");
+    }
+
+    [Fact]
+    public void What_an_element_cannot_do_without_is_named()
+    {
+        _source = Capture(Filter("filter", "Lighting", "load"), ("load", new Node { Class = Db + "Electrical.AreaBasedLoadType", Name = "General", Stub = true }));
+
+        Run(_ => new ComposeChoices(["filter"], createDependencies: true));
+
+        _shown.Single().Instruction.Should().Be("0 created, 1 not created");
+        _shown.Single().Text.Should().Contain("it needs Electrical.AreaBasedLoadType 'General': ").And.NotContain("'load'");
     }
 
     [Fact]
@@ -73,7 +95,7 @@ public class ComposeFlowTests
     [Fact]
     public void A_capture_without_anything_to_create_does_not_open_the_tree()
     {
-        _source = Capture(Material("m", "Brick"));
+        _source = Capture(Asset("m", "Brick"));
 
         Run(_ => throw new InvalidOperationException("the tree was opened"));
 

@@ -11,7 +11,7 @@ using sRvt.Reflection;
 namespace sRvt.Compose.Revit;
 
 /// <summary>
-/// Composes the levels, level types, text note types, line styles and line patterns of a capture into
+/// Composes the levels, level types, text note types, line styles, line patterns, fill patterns and materials of a capture into
 /// new documents and checks what happened, also when one of each fails. It only changes documents it made
 /// itself, and closes them without saving.
 /// </summary>
@@ -19,11 +19,12 @@ namespace sRvt.Compose.Revit;
 /// A value that does not read back is listed and counted but is not a failure of the check, except those
 /// that are read here directly and not through the code that is being checked: a level's name, elevation
 /// and type; the name and the writable built-in and shared parameters of a level type and a text note
-/// type; a line style's weight, colour and pattern; the segments of a line pattern. An object that could
+/// type; a line style's weight, colour and pattern; the segments of a line pattern; the target
+/// and grids of a fill pattern; a material's colour, transparency, class and surface pattern. An object that could
 /// not be read back at all is a failure.
 /// <para>
 /// <b>Proof.</b> A kind that the source has must be proven, or the check fails: at least one new object
-/// has the right values, and for a type or a line style one of them was wrong before it was set. To make
+/// has the right values, and for a type, a line style or a material one of them was wrong before it was set. To make
 /// sure of that, each new document first gets other values in the type that will be duplicated.
 /// </para>
 /// <para>
@@ -41,7 +42,9 @@ public sealed class ComposeCheck
     private const string LineStyleKind = "line style";
     private const string LinePatternKind = "line pattern";
     private const string TextTypeKind = "text note type";
-    private static readonly string[] Kinds = { LevelKind, LevelTypeKind, TextTypeKind, LineStyleKind, LinePatternKind };
+    private const string FillPatternKind = "fill pattern";
+    private const string MaterialKind = "material";
+    private static readonly string[] Kinds = { LevelKind, LevelTypeKind, TextTypeKind, LineStyleKind, LinePatternKind, FillPatternKind, MaterialKind };
     private static readonly Dictionary<string, Type> DuplicatedKinds = new() { [LevelTypeKind] = typeof(LevelType), [TextTypeKind] = typeof(TextNoteType) };
 
     private readonly Application _application;
@@ -301,11 +304,13 @@ public sealed class ComposeCheck
                 LevelKind => CheckLevel(document, entry, wanted),
                 LevelTypeKind or TextTypeKind => CheckType(document, entry, wanted, executor),
                 LineStyleKind => CheckLineStyle(document, entry.SourceKey, wanted),
+                FillPatternKind => CheckFillPattern(document, entry, wanted),
+                MaterialKind => CheckMaterial(document, entry, wanted),
                 _ => CheckLinePattern(document, entry, wanted)
             };
             if (problem is not null)
                 _problems.Add($"{KindOf(entry.SourceKey)} '{wanted.Name}' {problem}");
-            else if (!_sharing.Contains(entry.SourceKey) && (KindOf(entry.SourceKey) is LevelKind or LinePatternKind || executor.Differed(entry.TargetId!)))
+            else if (!_sharing.Contains(entry.SourceKey) && (KindOf(entry.SourceKey) is LevelKind or LinePatternKind or FillPatternKind || executor.Differed(entry.TargetId!)))
                 proven.Add(entry.SourceKey);
         }
 
@@ -423,6 +428,60 @@ public sealed class ComposeCheck
         return null;
     }
 
+    private static string? CheckFillPattern(Document document, ComposeEntry entry, Node wanted)
+    {
+        if (document.GetElement(entry.TargetId) is not FillPatternElement element) return "was reported as created, but its id finds none";
+        if (element.Name != wanted.Name) return $"is called '{element.Name}'";
+
+        var held = Member(wanted, "GetFillPattern")?.Members;
+        using var pattern = element.GetFillPattern();
+        var target = EnumNames.Canonical(pattern.Target);
+        var expected = held is not null && held.TryGetValue("GetFillGrids", out var grids) ? grids.Items : null;
+        var actual = pattern.GetFillGrids();
+        GC.KeepAlive(element);
+        if (held is null || !held.TryGetValue("Target", out var wantedTarget) || wantedTarget.AsString != target) return $"has target {target}";
+        if (expected?.Count != actual.Count) return $"has {actual.Count} grids instead of {expected?.Count}";
+
+        for (var i = 0; i < actual.Count; i++)
+        {
+            foreach (var (name, value) in new[] { ("Angle", actual[i].Angle), ("Offset", actual[i].Offset), ("Shift", actual[i].Shift) })
+            {
+                var number = expected[i].Members is { } grid && grid.TryGetValue(name, out var recorded) ? recorded.AsDouble : null;
+                if (number is not { } wantedNumber || Math.Abs(value - wantedNumber) > ToleranceFeet)
+                    return $"has {name} {Number(value)} in grid {i} instead of {number}";
+            }
+        }
+
+        GC.KeepAlive(actual);
+        return null;
+    }
+
+    private string? CheckMaterial(Document document, ComposeEntry entry, Node wanted)
+    {
+        if (document.GetElement(entry.TargetId) is not Material material) return "was reported as created, but its id finds none";
+        if (material.Name != wanted.Name) return $"is called '{material.Name}'";
+
+        if (Member(wanted, "Color")?.Members is { } color)
+        {
+            var expected = string.Join(" ", new[] { "Red", "Green", "Blue" }.Select(c => color.TryGetValue(c, out var part) ? part.AsInteger : null));
+            var actual = $"{material.Color.Red} {material.Color.Green} {material.Color.Blue}";
+            if (actual != expected) return $"has colour {actual} instead of {expected}";
+        }
+
+        if (Member(wanted, "Transparency")?.AsInteger is { } transparency && material.Transparency != transparency)
+            return $"has transparency {material.Transparency} instead of {transparency}";
+        if (Member(wanted, "MaterialClass")?.AsString is { } materialClass && material.MaterialClass != materialClass)
+            return $"has class '{material.MaterialClass}' instead of '{materialClass}'";
+
+        // A pattern the document lacks is an unmet reference, which is listed. Two may share a name, one of each target.
+        var pattern = document.GetElement(material.SurfaceForegroundPatternId)?.Name;
+        GC.KeepAlive(material);
+        return Member(wanted, "SurfaceForegroundPatternId")?.Ref is { } key && _source.Nodes.TryGetValue(key, out var node) && node.Name is { } name
+               && !_sharing.Contains(key) && Contents(document)[FillPatternKind].Contains(name) && pattern != name
+            ? $"has surface pattern '{pattern}' although the document has '{name}'"
+            : null;
+    }
+
     private static ValueNode? Member(Node node, string name) => node.Members.TryGetValue(name, out var value) ? value : null;
 
     private static ValueNode? Projection(Node node, string member) =>
@@ -446,7 +505,9 @@ public sealed class ComposeCheck
         [LevelTypeKind] = Names<LevelType>(document, t => t.Name),
         [TextTypeKind] = Names<TextNoteType>(document, t => t.Name),
         [LineStyleKind] = LineStyles(document).Select(c => c.Name).OrderBy(n => n, StringComparer.Ordinal).ToList(),
-        [LinePatternKind] = Names<LinePatternElement>(document, p => p.Name)
+        [LinePatternKind] = Names<LinePatternElement>(document, p => p.Name),
+        [FillPatternKind] = Names<FillPatternElement>(document, p => p.Name),
+        [MaterialKind] = Names<Material>(document, m => m.Name)
     };
 
     private static List<string> Names<T>(Document document, Func<T, string> name)
@@ -488,7 +549,7 @@ public sealed class ComposeCheck
     }
 
     /// <summary>
-    /// Keeps what each type and line style was like before it was set. And has Revit itself report an
+    /// Keeps what each type, line style and material was like before it was set. And has Revit itself report an
     /// error for some objects and a warning for others, so that the way real ones take is checked: no
     /// dialog, the ones undone, the others told.
     /// </summary>
@@ -541,10 +602,13 @@ public sealed class ComposeCheck
         private List<CheckedValue> Before(ComposeStep step, string targetId)
         {
             var kind = ComposeSupport.Of(step.Source).Kind;
-            if (kind == LineStyleKind)
+            if (kind is LineStyleKind or MaterialKind)
             {
                 var now = _inner.ReadBack(targetId);
-                return new[] { "LineColor", "GetLineWeight", "GetLinePatternId" }.Where(step.Node.Members.ContainsKey)
+                var members = kind == LineStyleKind
+                    ? new[] { "LineColor", "GetLineWeight", "GetLinePatternId" }
+                    : new[] { "Color", "Transparency", "MaterialClass", "SurfaceForegroundPatternId" };
+                return members.Where(step.Node.Members.ContainsKey)
                     .Select(m => new CheckedValue(m, step.Node.Members[m], Member(now, m), null)).ToList();
             }
 

@@ -227,12 +227,12 @@ public class ComposerTests
     [Fact]
     public void A_missing_dependency_prevents_creation_only_when_it_is_needed_for_it()
     {
-        var capture = Capture(Item("needs", needs: ["m"]), Item("uses", uses: ["m"]), Material("m", "Steel"));
+        var capture = Capture(Item("needs", needs: ["m"]), Item("uses", uses: ["m"]), Asset("m", "Steel"));
 
         var result = Run(capture, "needs", "uses");
 
         Outcomes(result).Should().Equal(("needs", ComposeOutcome.NotCreated), ("uses", ComposeOutcome.CreatedWithDifferences));
-        var expected = new UnmetReference("members['Needs'].items[0]", "m", $"No support has been declared for class {Db}Material.", []);
+        var expected = new UnmetReference("members['Needs'].items[0]", "m", $"No support has been declared for class {Db}AppearanceAssetElement.", []);
         Entry(result, "needs").UnmetReferences.Should().ContainSingle().Which.Should().BeEquivalentTo(expected);
         Entry(result, "needs").Reason.Should().Contain("'m'");
         Entry(result, "uses").UnmetReferences.Should().ContainSingle().Which.Path.Should().Be("members['Uses'].items[0]");
@@ -241,10 +241,10 @@ public class ComposerTests
     [Fact]
     public void An_ambiguous_dependency_is_reported_with_its_candidates_and_never_chosen()
     {
-        Add(Material("t1", "Steel"));
-        Add(Material("t2", "Steel"));
+        Add(Asset("t1", "Steel"));
+        Add(Asset("t2", "Steel"));
 
-        var result = Run(Capture(Item("a", uses: ["m"]), Material("m", "Steel")), "a");
+        var result = Run(Capture(Item("a", uses: ["m"]), Asset("m", "Steel")), "a");
 
         Entry(result, "a").Outcome.Should().Be(ComposeOutcome.CreatedWithDifferences);
         Entry(result, "a").UnmetReferences.Single().Candidates.Should().Equal("t1", "t2");
@@ -284,7 +284,7 @@ public class ComposerTests
     {
         Add(Level("m", "An unrelated object with the same UniqueId"));
 
-        Run(Capture(Item("a", uses: ["m"]), Material("m", "Steel")), "a");
+        Run(Capture(Item("a", uses: ["m"]), Asset("m", "Steel")), "a");
 
         _target.Nodes.Values.Single(n => n.Name == "a").Members["Uses"].Items!.Single().Kind.Should().Be(ValueKinds.Denied);
     }
@@ -804,7 +804,7 @@ public class ComposerTests
         if (where == "create") _target.FailCreate.Add("m");
         if (where == "configure") _target.FailConfigure.Add("m");
         string[] needs = where switch { "cycle" => ["d", "m"], "missing" => ["d", "steel"], _ => ["d"] };
-        var capture = Capture(Item("m", needs: needs, uses: ["u"]), Item("d", uses: ["d2"]), Item("d2"), Item("u"), Material("steel", "Steel"));
+        var capture = Capture(Item("m", needs: needs, uses: ["u"]), Item("d", uses: ["d2"]), Item("d2"), Item("u"), Asset("steel", "Steel"));
 
         var result = Run(capture, "m");
 
@@ -888,7 +888,7 @@ public class ComposerTests
     [Fact]
     public void All_or_nothing_names_the_object_that_failed_and_not_its_dependency()
     {
-        var request = Request(Capture(Item("z", needs: ["a", "steel"]), Item("a"), Material("steel", "Steel")), "z");
+        var request = Request(Capture(Item("z", needs: ["a", "steel"]), Item("a"), Asset("steel", "Steel")), "z");
         request.AllOrNothing = true;
 
         var result = Checked(Composer.Compose(request, _target, Rows), request.Keys);
@@ -1166,14 +1166,14 @@ public class ComposerTests
     [Fact]
     public void An_unsupported_object_is_recorded_in_a_run_and_thrown_when_asked_for_alone()
     {
-        var capture = Capture(Material("m", "Steel"), Level("l", "Level 1"));
+        var capture = Capture(Asset("m", "Steel"), Level("l", "Level 1"));
 
         var result = Compose(Request(capture, "m", "l"));
         var act = () => Composer.ComposeOne(Request(capture, "m"), _target);
 
         Outcomes(result).Should().Equal(("l", ComposeOutcome.Created), ("m", ComposeOutcome.NotCreated));
         var thrown = act.Should().Throw<ComposeNotSupportedException>().Which;
-        thrown.ClassName.Should().Be(Db + "Material");
+        thrown.ClassName.Should().Be(Db + "AppearanceAssetElement");
         thrown.SourceKey.Should().Be("m");
         thrown.Reason.Should().Be(Entry(result, "m").Reason).And.Contain("No support has been declared");
     }

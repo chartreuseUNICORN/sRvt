@@ -88,7 +88,9 @@ internal sealed class ComposeFlow
             return;
         }
 
-        _show(Headline(result), Report(result));
+        _show(Headline(result), Report(result, key => catalog.Source.Nodes.TryGetValue(key, out Node? node) && node is not null
+            ? $"{ComposeCatalog.ShortClass(node.Class)} '{node.Name ?? key}'"
+            : null));
     }
 
     internal static string Headline(ComposeResult result)
@@ -102,7 +104,8 @@ internal sealed class ComposeFlow
     }
 
     /// <summary>What needs a look comes first.</summary>
-    internal static string Report(ComposeResult result)
+    /// <param name="name">What an object of the capture is called, by its key; null when the capture does not have it.</param>
+    internal static string Report(ComposeResult result, Func<string, string?> name)
     {
         var report = new StringBuilder();
         var shown = 0;
@@ -121,7 +124,7 @@ internal sealed class ComposeFlow
             report.Append(title).Append(" (").Append(Count(entries.Count)).AppendLine("):");
             var listed = entries.Take(Math.Max(0, LongestReport - shown)).ToList();
             foreach (ComposeEntry entry in listed)
-                Append(report, entry);
+                Append(report, entry, name);
             shown += listed.Count;
             if (listed.Count < entries.Count)
                 report.Append("  … and ").Append(Count(entries.Count - listed.Count)).AppendLine(" more");
@@ -131,25 +134,31 @@ internal sealed class ComposeFlow
         return report.ToString().TrimEnd();
     }
 
-    private static void Append(StringBuilder report, ComposeEntry entry)
+    private static void Append(StringBuilder report, ComposeEntry entry, Func<string, string?> name)
     {
         report.Append("  ").Append(ComposeCatalog.ShortClass(entry.Class)).Append(" '").Append(entry.Name ?? entry.SourceKey).Append('\'');
         if (!entry.Chosen) report.Append(", needed by another");
         report.AppendLine();
         if (entry.Reason is { } reason)
+        {
+            // It gives only the key, which says nothing to a person.
+            foreach (UnmetReference unmet in entry.UnmetReferences)
+                reason = name(unmet.SourceKey) is { } text ? reason.Replace($"'{unmet.SourceKey}'", text) : reason;
             report.Append("      ").AppendLine(reason);
+        }
+
         if (entry.Differences.Count > 0)
             report.Append("      different: ").AppendLine(Some(entry.Differences.Select(d => d.Path)));
         if (entry.UnmetReferences.Count > 0)
-            report.Append("      refers to what the document lacks: ").AppendLine(Some(entry.UnmetReferences.Select(u => u.Path)));
+            report.Append(entry.Outcome == ComposeOutcome.NotCreated ? "      needs what the document lacks: " : "      left out, because the document lacks it: ").AppendLine(Some(entry.UnmetReferences.Select(u => name(u.SourceKey) ?? u.Path)));
         foreach (string warning in entry.Warnings.Take(2))
             report.Append("      Revit: ").AppendLine(warning);
     }
 
-    private static string Some(IEnumerable<string> paths)
+    private static string Some(IEnumerable<string> texts)
     {
         const int Most = 4;
-        var all = paths.Distinct(StringComparer.Ordinal).ToList();
+        var all = texts.Distinct(StringComparer.Ordinal).ToList();
         return string.Join(", ", all.Take(Most)) + (all.Count > Most ? $" and {Count(all.Count - Most)} more" : "");
     }
 

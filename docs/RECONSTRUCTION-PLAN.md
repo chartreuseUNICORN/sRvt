@@ -8,7 +8,14 @@ Revit 2024 on 2026-12-18. Level types, text note types, line patterns and line s
 Revit 2024 on 2026-12-25; [DEVLOOP.md](DEVLOOP.md) says how to run the check.
 
 The **Create From Serialized** button uses it in a project since 2026-12-25: `ComposeCatalog` lists what can be created by class,
-with a search, and `ComposePickerDialog` shows it as a tree. The button has not been run in Revit. Kinds that Compose has a support
+with a search, and `ComposePickerDialog` shows it as a tree. It created levels and line styles in Revit 2024 on 2026-12-26.
+
+**Created in part.** An element may refer to something that Compose cannot create. It is then made without that, unless the document has
+it. The tree marks it "in part", names what would be left out before anything is created, and the report names what was. Materials are
+the first such kind: their colours and patterns are restored, but not their appearance, physical and thermal assets. Materials and fill
+patterns have not run in Revit. A view filter is never created in part, because without one of its rules it would select other elements.
+
+Kinds that Compose has a support
 row for but no way to make, which are views and view templates, have a `NoRoute` reason there and are not offered. They are the
 next step.
 

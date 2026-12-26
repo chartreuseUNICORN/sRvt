@@ -119,7 +119,7 @@ internal sealed class ComposePickerDialog : WinForms.Form
             string count = group.Items.Count == group.Total ? Number(group.Total) : $"{Number(group.Items.Count)} of {Number(group.Total)}";
             var parent = new WinForms.TreeNode($"{group.Title} ({count})") { Tag = group };
             foreach (ComposeCandidate item in group.Items)
-                parent.Nodes.Add(new WinForms.TreeNode(item.Label) { Tag = item, Checked = _chosen.Contains(item.Key) });
+                parent.Nodes.Add(new WinForms.TreeNode(NodeText(item)) { Tag = item, Checked = _chosen.Contains(item.Key) });
             parent.Checked = AllTicked(parent);
             classes.Add(parent);
         }
@@ -146,6 +146,9 @@ internal sealed class ComposePickerDialog : WinForms.Form
         Describe(null);
         ShowCount();
     }
+
+    private static string NodeText(ComposeCandidate item) => item.Label
+        + (item.NeedsTarget ? ", only if the document has what it needs" : item.InPart ? ", in part" : "");
 
     /// <summary>A tick on a class is a tick on all of it that is shown.</summary>
     private void Tick(WinForms.TreeNode node)
@@ -200,10 +203,19 @@ internal sealed class ComposePickerDialog : WinForms.Form
         var lines = new List<string> { $"{item.Label}, {item.Support.Kind}" };
         lines.AddRange(item.Support.Limitations.Select(l => "Limit: " + l));
         IReadOnlyList<CandidateUse> uses = _catalog.Uses(item.Key);
-        if (uses.Count > 0)
-            lines.Add("Uses:");
-        lines.AddRange(uses.Select(u => $"    {ComposeCatalog.ShortClass(u.Class)} '{u.Name}'" + (u.CanCreate ? "" : ", which the document must have")));
+        List(lines, "Needs, and it cannot be created, so the document must have it:", uses.Where(u => !u.CanCreate && u.Required));
+        List(lines, "Cannot be created, so left out unless the document has it:", uses.Where(u => !u.CanCreate && !u.Required));
+        List(lines, "Uses, and can be created too:", uses.Where(u => u.CanCreate));
         _details.Text = string.Join(Environment.NewLine, lines);
+    }
+
+    private static void List(List<string> lines, string title, IEnumerable<CandidateUse> uses)
+    {
+        List<CandidateUse> all = uses.ToList();
+        if (all.Count == 0) return;
+
+        lines.Add(title);
+        lines.AddRange(all.Select(u => $"    {ComposeCatalog.ShortClass(u.Class)} '{u.Name}'"));
     }
 
     private void ShowCount()

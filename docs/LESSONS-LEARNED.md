@@ -269,6 +269,20 @@ being true. Leave out anything private.
   152 patterns of the Golden Nugget sample, December 2026).
 - **Do:** give such a case a row of its own in `ComposeSupport`, with the reason, so that it is not offered.
 
+### A setter can take a value and drop it
+
+- **You see:** a fill pattern made with `new FillPattern()` has no name, although `Name` was set.
+- **Why:** without grids it is a solid fill, whose `Name` reads `<Solid fill>` whatever was set, and `SetFillGrids` leaves it empty. The name
+  given to `new FillPattern(name, target, orientation)` comes back with the grids (Revit 2024, all 43 fill patterns of a sample).
+- **Do:** read back what was set, in the order the code sets it. `revit_query` can try an object that needs no document without changing anything.
+
+### A row in a support table is a claim until it has run
+
+- **You see:** "No factory recreates this ElementParameterFilter" for every view filter (December 2026), while the table said `Supported`.
+- **Why:** the constructor calls `GetRules` by the name `filterRules`, and a rule takes a value provider that no member returns. No test used
+  the parameter names of Revit's own constructors.
+- **Do:** compare the parameter names in the reference assembly with the recorded members before a row says more than `Unsupported`.
+
 ### A successful compile is limited evidence
 
 - **Why:** it proves a member exists in one version. It says nothing about what happens at run time.

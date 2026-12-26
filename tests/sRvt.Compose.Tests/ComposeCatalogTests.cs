@@ -11,7 +11,7 @@ public class ComposeCatalogTests
     private const string Roof = Guid + "00000c1c"; // 3100
 
     private static readonly DocumentCapture Source = Capture(
-        [Level(Roof, "Roof"), LevelOfType(Ground, "Ground Floor", "head"), LevelType("head", "Main Level Head"), Material(Guid + "00000138", "Roof tile"), .. LineStyle("Ground line")]);
+        [Level(Roof, "Roof"), LevelOfType(Ground, "Ground Floor", "head"), LevelType("head", "Main Level Head"), Asset(Guid + "00000138", "Roof tile"), .. LineStyle("Ground line")]);
 
     private readonly ComposeCatalog _catalog = new(Source);
 
@@ -51,7 +51,7 @@ public class ComposeCatalogTests
     {
         var stub = Level("stub", "Stub");
         stub.Item2.Stub = true;
-        var catalog = new ComposeCatalog(Capture(stub, Material("m", "Brick"), View("plan", "ViewPlan", "FloorPlan", template: false),
+        var catalog = new ComposeCatalog(Capture(stub, Asset("m", "Brick"), View("plan", "ViewPlan", "FloorPlan", template: false),
             View("template", "ViewPlan", "FloorPlan", template: true), ("info", new Node { Class = Db + "ProjectInfo", Name = "Information" })));
 
         catalog.Find("").Should().BeEmpty();
@@ -75,9 +75,29 @@ public class ComposeCatalogTests
         level.Item2.Members["Material"] = ValueNode.FromRef("brick");
         // It is not comparable, so Compose does not write it either.
         level.Item2.Members["FindAssociatedPlanViewId"] = ValueNode.FromRef("plan");
-        var catalog = new ComposeCatalog(Capture(level, LevelType("head", "Head"), Material("brick", "Brick"), View("plan", "ViewPlan", "FloorPlan", template: false)));
+        var catalog = new ComposeCatalog(Capture(level, LevelType("head", "Head"), Asset("brick", "Brick"), View("plan", "ViewPlan", "FloorPlan", template: false)));
 
-        catalog.Uses("level").Select(u => (u.Name, u.CanCreate)).Should().Equal(("Head", true), ("Brick", false));
+        catalog.Uses("level").Select(u => (u.Name, u.CanCreate)).Should().Equal(("Brick", false), ("Head", true));
+    }
+
+    [Fact]
+    public void What_refers_to_something_that_cannot_be_created_is_offered_in_part()
+    {
+        var catalog = new ComposeCatalog(Capture(Material("brick", "Brick", "look", "hatch"), Material("paint", "Paint", pattern: "solid"),
+            Asset("look", "Brick look"), FillPattern("hatch", "Diagonal"), FillPattern("solid", "<Solid fill>", solid: true)));
+
+        catalog.Find("").SelectMany(c => c.Items).Select(i => (i.Name, i.InPart)).Should().Equal(("Diagonal", false), ("Brick", true), ("Paint", false));
+        catalog.Uses("brick").Select(u => (u.Name, u.CanCreate, u.Required)).Should().Equal(("Brick look", false, false), ("Diagonal", true, false));
+        catalog.Uses("paint").Should().BeEmpty("every document has the solid fill");
+    }
+
+    [Fact]
+    public void Uses_tells_what_a_candidate_cannot_be_created_without()
+    {
+        var catalog = new ComposeCatalog(Capture(Filter("filter", "Fire doors", "rating"), ("rating", new Node { Class = Db + "SharedParameterElement", Name = "Rating" })));
+
+        catalog.Uses("filter").Single().Should().Match<CandidateUse>(u => !u.CanCreate && u.Required);
+        catalog.Candidate("filter").Should().Match<ComposeCandidate>(c => c.InPart && c.NeedsTarget);
     }
 
     [Fact]
