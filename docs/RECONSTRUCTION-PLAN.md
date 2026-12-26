@@ -3,8 +3,21 @@
 **Status: design proposal (2026-12-17).** This document records the requirement and a general
 design, so later steps capture what a rebuild will need. Since 2026-12-18 `source/sRvt.Compose` holds
 the part that needs no Revit: the support table, the dependency order and the result (issue 21, steps
-1 to 4), and `source/sRvt.Compose.Revit` carries it out in an open document, for levels first. Neither
-that nor the support levels have been tested in Revit; [DEVLOOP.md](DEVLOOP.md) says how to run the check.
+1 to 4), and `source/sRvt.Compose.Revit` carries it out in an open document. Levels passed its check in
+Revit 2024 on 2026-12-18. Level types, text note types, line patterns and line styles were created in
+Revit 2024 on 2026-12-25; [DEVLOOP.md](DEVLOOP.md) says how to run the check.
+
+The **Create From Serialized** button uses it in a project since 2026-12-25: `ComposeCatalog` lists what can be created by class,
+with a search, and `ComposePickerDialog` shows it as a tree. It created levels and line styles in Revit 2024 on 2026-12-26.
+
+**Created in part.** An element may refer to something that Compose cannot create. It is then made without that, unless the document has
+it. The tree marks it "in part", names what would be left out before anything is created, and the report names what was. Materials are
+the first such kind: their colours and patterns are restored, but not their appearance, physical and thermal assets. Materials and fill
+patterns have not run in Revit. A view filter is never created in part, because without one of its rules it would select other elements.
+
+Kinds that Compose has a support
+row for but no way to make, which are views and view templates, have a `NoRoute` reason there and are not offered. They are the
+next step.
 
 ## The requirement
 

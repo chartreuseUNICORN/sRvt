@@ -16,6 +16,8 @@ being true. Leave out anything private.
 - **Do:** restart Revit. The code is probably fine. This applies to `sRvt.Compare` too.
 - **Also:** a change in `sRvt.Capture.Project` can be ignored without any error: the run passes and has the old
   result (December 2026, Revit 2024). Look for the change in the output before you trust the run.
+  `sRvt.Compose` and `sRvt.Compose.Revit` do the same, and the harness still says `Canary OK`, because its canary covers only
+  `sRvt.Addin`. Another version number did not help; another assembly file name did, and so does a restart.
 
 ### A capture that succeeds but comes from someone else's code
 
@@ -259,6 +261,27 @@ being true. Leave out anything private.
 - **Why:** Revit often puts the factory on another class, such as `Creation.Application` or
   `Document.Create`. `PARITY.md` wrongly listed `SweepProfile` as impossible for months.
 - **Do:** search for methods that *return* the type before calling it impossible.
+
+### Revit holds objects that it refuses to create
+
+- **You see:** `ArgumentException: The Line Pattern is not valid` for a pattern that was read from a model.
+- **Why:** imported drawings leave line patterns without segments, and `LinePatternElement.Create` takes none (Revit 2024, 6 of the
+  152 patterns of the Golden Nugget sample, December 2026).
+- **Do:** give such a case a row of its own in `ComposeSupport`, with the reason, so that it is not offered.
+
+### A setter can take a value and drop it
+
+- **You see:** a fill pattern made with `new FillPattern()` has no name, although `Name` was set.
+- **Why:** without grids it is a solid fill, whose `Name` reads `<Solid fill>` whatever was set, and `SetFillGrids` leaves it empty. The name
+  given to `new FillPattern(name, target, orientation)` comes back with the grids (Revit 2024, all 43 fill patterns of a sample).
+- **Do:** read back what was set, in the order the code sets it. `revit_query` can try an object that needs no document without changing anything.
+
+### A row in a support table is a claim until it has run
+
+- **You see:** "No factory recreates this ElementParameterFilter" for every view filter (December 2026), while the table said `Supported`.
+- **Why:** the constructor calls `GetRules` by the name `filterRules`, and a rule takes a value provider that no member returns. No test used
+  the parameter names of Revit's own constructors.
+- **Do:** compare the parameter names in the reference assembly with the recorded members before a row says more than `Unsupported`.
 
 ### A successful compile is limited evidence
 

@@ -214,6 +214,56 @@ public class ObjectBinderTests
         public static Shifted Create(double value) => new(double.IsInfinity(value) ? 5 : value + 0.001);
     }
 
+    public sealed class Segment(Style type, double length)
+    {
+        public Style Type { get; } = type;
+        public double Length { get; } = length;
+    }
+
+    /// <summary>Shaped like Revit's LinePattern: no constructor takes its segments.</summary>
+    public sealed class Pattern(string name)
+    {
+        private IList<Segment> _segments = [];
+
+        public string Name { get; set; } = name;
+        public IList<Segment> GetSegments() => _segments;
+        public void SetSegments(IList<Segment> segments) =>
+            _segments = segments.Count % 2 == 0 ? segments : throw new ArgumentException("odd");
+    }
+
+    /// <summary>Shaped like Revit's FillGrid: its longest constructor takes less than its properties.</summary>
+    public sealed class Grid(double angle, double offset)
+    {
+        private IList<double> _segments = [];
+
+        public Grid() : this(0, 1) { }
+
+        public double Angle { get; set; } = angle;
+        public double Offset { get; set; } = offset;
+        public double Shift { get; set; }
+        public Vec Origin { get; set; } = new(0, 0);
+        public IList<double> GetSegments() => _segments;
+        public void SetSegments(IList<double> segments) => _segments = segments;
+    }
+
+    /// <summary>Shaped like Revit's FillPattern: only the constructor's name survives the grids, and it calls a member by another name.</summary>
+    public sealed class Fill(string name, Style orientation)
+    {
+        private IList<Grid> _grids = [];
+
+        public Fill() : this("", Style.Plain) { }
+
+        public string Name { get; set; } = name;
+        public Style HostOrientation { get; set; } = orientation;
+        public int GridCount => _grids.Count;
+        public IList<Grid> GetFillGrids() => _grids;
+        public void SetFillGrids(IList<Grid> grids)
+        {
+            _grids = grids;
+            Name = name;
+        }
+    }
+
     private sealed class PathDescriptor(Path path) : Descriptor, IDescriptorConfigurator
     {
         public void Configure(IMemberConfigurator configuration) =>
@@ -353,6 +403,36 @@ public class ObjectBinderTests
     [Fact]
     public void State_no_factory_takes_is_set_by_the_adjustment() =>
         ShouldRecreate(Bounded(Ray.Through(new Vec(1, 1), new Vec(0, 1)), -2, 5), "Ray.Through(");
+
+    [Fact]
+    public void State_no_constructor_takes_is_set_by_the_set_method_of_its_member()
+    {
+        var original = new Pattern("Dash");
+        original.SetSegments([new Segment(Style.Plain, 0.25), new Segment(Style.Fancy, 0.5)]);
+
+        ShouldRecreate(original, "new Pattern(");
+
+        var odd = Record(original);
+        odd.Members!["GetSegments"].Items!.RemoveAt(1);
+        Binder().Create(odd).Problem.Should().Contain("odd");
+    }
+
+    [Fact]
+    public void State_in_objects_of_a_list_is_set_by_properties_and_set_methods()
+    {
+        var dashed = new Grid { Angle = 0.5, Offset = 0.25, Shift = 0.125, Origin = new Vec(1, 2) };
+        dashed.SetSegments([0.5, 0.25]);
+        var original = new Fill("Diagonal", Style.Fancy);
+        original.SetFillGrids([dashed, new Grid { Angle = 1.5 }]);
+
+        var catalog = new BindingCatalog();
+        catalog.Aliases[typeof(Fill).FullName!] = new Dictionary<string, string> { ["orientation"] = "HostOrientation" };
+        var result = Binder(catalog).Create(Record(original));
+
+        result.Problem.Should().BeNull();
+        result.Factory.Should().StartWith("new Fill(String");
+        Record(result.Value!).Should().BeEquivalentTo(Record(original));
+    }
 
     [Fact]
     public void Lists_enums_flags_and_custom_collections_are_converted()

@@ -2,6 +2,11 @@
 // them, which is not proof that Revit does.
 namespace Autodesk.Revit.DB;
 
+internal sealed class ElementId(long value)
+{
+    public long Value { get; } = value;
+}
+
 internal enum TransactionStatus { Uninitialized, Started, RolledBack, Committed, Pending }
 
 internal enum FailureProcessingResult { Continue, ProceedWithCommit, WaitForUserInput, ProceedWithRollBack }

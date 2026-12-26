@@ -18,6 +18,8 @@ internal static class Samples
     internal static DocumentCapture Capture(params (string Key, Node Node)[] nodes) =>
         new() { Source = "Source", Nodes = nodes.ToDictionary(n => n.Key, n => n.Node) };
 
+    internal static DocumentCapture Capture((string Key, Node Node)[] nodes, params (string Key, Node Node)[] more) => Capture([.. nodes, .. more]);
+
     internal static (string, Node) Item(string key, string[]? needs = null, string[]? uses = null, int size = 1) => (key, new Node
     {
         Class = Thing,
@@ -48,7 +50,59 @@ internal static class Samples
         }
     });
 
-    internal static (string, Node) Material(string key, string name) => (key, new Node { Class = Db + "Material", Category = "OST_Materials", Name = name });
+    internal static (string, Node) LevelOfType(string key, string name, string type)
+    {
+        var level = Level(key, name);
+        level.Item2.Members["GetTypeId"] = ValueNode.FromRef(type);
+        return level;
+    }
+
+    internal static (string, Node) LevelType(string key, string name) => (key, new Node
+    {
+        Class = Db + "LevelType",
+        Category = "OST_Levels",
+        Name = name,
+        Members = { ["Name"] = ValueNode.FromString(name), ["FamilyName"] = ValueNode.FromString("Level") },
+        Parameters = { new ParameterEntry { Kind = ParameterKinds.BuiltIn, Key = "LINE_PEN", StorageType = "Integer", Value = ValueNode.FromInteger(1) } }
+    });
+
+    internal static (string, Node) LinePattern(string key, string name) => (key, new Node
+    {
+        Class = Db + "LinePatternElement",
+        Name = name,
+        Members =
+        {
+            ["Name"] = ValueNode.FromString(name),
+            ["GetLinePattern"] = ValueNode.FromObject(Db + "LinePattern", new Dictionary<string, ValueNode> { ["Name"] = ValueNode.FromString(name) })
+        }
+    });
+
+    /// <summary>The appearance of a material: a kind that cannot be created.</summary>
+    internal static (string, Node) Asset(string key, string name) => (key, new Node { Class = Db + "AppearanceAssetElement", Category = "OST_Materials", Name = name });
+
+    internal static (string, Node) Material(string key, string name, string? asset = null, string? pattern = null)
+    {
+        var node = new Node { Class = Db + "Material", Category = "OST_Materials", Name = name, Members = { ["Name"] = ValueNode.FromString(name) } };
+        if (asset is not null) node.Members["AppearanceAssetId"] = ValueNode.FromRef(asset);
+        if (pattern is not null) node.Members["SurfaceForegroundPatternId"] = ValueNode.FromRef(pattern);
+        return (key, node);
+    }
+
+    internal static (string, Node) FillPattern(string key, string name, bool solid = false) => (key, new Node
+    {
+        Class = Db + "FillPatternElement",
+        Name = name,
+        Members =
+        {
+            ["Name"] = ValueNode.FromString(name),
+            ["GetFillPattern"] = ValueNode.FromObject(Db + "FillPattern", new Dictionary<string, ValueNode>
+            {
+                ["Name"] = ValueNode.FromString(name),
+                ["Target"] = ValueNode.FromEnum(Db + "FillPatternTarget", "Drafting"),
+                ["IsSolidFill"] = ValueNode.FromBool(solid)
+            })
+        }
+    });
 
     internal static (string, Node) View(string key, string className, string viewType, bool template, params string[] filters) => (key, new Node
     {
