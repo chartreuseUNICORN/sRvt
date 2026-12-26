@@ -13,17 +13,14 @@ using sRvt.Serialization;
 namespace sRvt.Addin;
 
 /// <summary>
-/// The whole family capture operation with no user interface: capture the document, write canonical
+/// The whole family capture operation with no user interface, for a program that drives it: capture the document, write canonical
 /// JSON, read it back, diff it, and report what happened — including which assemblies actually served
 /// the run.
 /// </summary>
 /// <remarks>
-/// Split out of the ribbon command (now <see cref="Commands.CaptureDocumentCommand"/>, through
-/// <see cref="CaptureRunner"/>) so the same work has two entry points that cannot drift: the ribbon
-/// button, which wraps this in a save dialog and a TaskDialog, and
-/// <see cref="Dev.SerializeHeadlessCommand"/>, which the hot-reload harness drives unattended. A
-/// dialog-free path is what lets an agent iterate against a live Revit session; a shared runner is
-/// what stops the two paths measuring different things.
+/// Used by <see cref="Dev.SerializeHeadlessCommand"/>, which the hot-reload harness drives unattended. The ribbon button
+/// goes through <see cref="FamilyCaptureFlow"/>, which has the steps of a project capture. Both read with
+/// <see cref="FamilyDocumentReader"/>, write with <see cref="CanonicalJson"/> and check with the same comparison.
 /// </remarks>
 internal static class SerializeRunner
 {
@@ -32,11 +29,7 @@ internal static class SerializeRunner
     /// <paramref name="error"/>. Never throws.
     /// </summary>
     /// <remarks>
-    /// Kept separate from <see cref="WriteAndReport"/> because the ribbon path must know the captured
-    /// family name before it can suggest a filename in the save dialog. Folding the two together
-    /// would force that dialog to guess the name from the document path instead. The behaviour now
-    /// lives in <see cref="FamilyDocumentReader.TryRead"/> — it moved out with the capture engine —
-    /// and this stays as the name the add-in's two entry points already call.
+    /// Kept separate from <see cref="WriteAndReport"/> because the caller names the file after the captured family.
     /// </remarks>
     public static FamilyReference? TryCapture(Document doc, out string? error) =>
         FamilyDocumentReader.TryRead(doc, out error);
@@ -130,6 +123,21 @@ internal static class SerializeRunner
         AppendAssemblyProvenance(report);
 
         return report.ToString();
+    }
+
+    /// <summary>Which assemblies are in use, for the details of a dialog. Never throws.</summary>
+    public static string Provenance()
+    {
+        try
+        {
+            var report = new StringBuilder();
+            AppendAssemblyProvenance(report);
+            return report.ToString();
+        }
+        catch (Exception ex)
+        {
+            return "Which assemblies are in use could not be read.\n\n" + ExceptionText.For(ex);
+        }
     }
 
     /// <summary>

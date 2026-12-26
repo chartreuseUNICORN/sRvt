@@ -12,7 +12,7 @@ namespace sRvt.Addin;
 /// <summary>
 /// The project half of Capture Document, in order: choose, read, remove, check, ask where to save,
 /// write, report. <see cref="CaptureRunner"/> supplies Revit and the dialogs, and the headless tests
-/// supply their own, so they run the same order.
+/// supply their own, so they run the same order. <see cref="FamilyCaptureFlow"/> has the same steps for a family.
 /// </summary>
 /// <remarks>
 /// <b>When something is to be removed,</b> no dialog repeats a text of the document that could hold it.
@@ -57,15 +57,16 @@ internal sealed class ProjectCaptureFlow
     }
 
     /// <summary>Throws only what <c>choose</c> and <c>show</c> throw.</summary>
-    public void Run()
+    /// <returns>Whether the file was written.</returns>
+    public bool Run()
     {
         CaptureChoices? choices = _choose();
-        if (choices is null) return; // cancelled
+        if (choices is null) return false; // cancelled
 
         if (choices.Problem is { } problem)
         {
             _show("Nothing was captured", problem);
-            return;
+            return false;
         }
 
         ProjectCaptureAttempt? attempt;
@@ -76,7 +77,7 @@ internal sealed class ProjectCaptureFlow
         catch (Exception ex)
         {
             _show("Capture failed", "The project document could not be captured. Nothing was written.\n\n" + Describe(ex, choices));
-            return;
+            return false;
         }
 
         if (attempt is null)
@@ -84,30 +85,30 @@ internal sealed class ProjectCaptureFlow
             _show("Capture stopped — nothing was written",
                 $"Reading took longer than {choices.LimitText}. "
                 + "Project settings and types alone, or no shapes, take less.");
-            return;
+            return false;
         }
 
         using (attempt)
-            Finish(attempt, choices);
+            return Finish(attempt, choices);
     }
 
-    private void Finish(ProjectCaptureAttempt attempt, CaptureChoices choices)
+    private bool Finish(ProjectCaptureAttempt attempt, CaptureChoices choices)
     {
         if (!attempt.Passed)
         {
             _show("Capture incomplete — nothing was written", Refusal(attempt, choices));
-            return;
+            return false;
         }
 
         string? path;
         try
         {
-            path = _askWhereToSave(choices.Remove ? NeutralName : SanitizeFileName(attempt.Capture!.Source));
-            if (path is null) return; // cancelled
+            path = _askWhereToSave(choices.Remove ? NeutralName : SanitizeFileName(attempt.Capture!.Source, FallbackName));
+            if (path is null) return false; // cancelled
             if (EarlierIndex.Delete(path) is { } blocked)
             {
                 _show("Nothing was written", blocked);
-                return;
+                return false;
             }
 
             attempt.Write(path);
@@ -115,10 +116,11 @@ internal sealed class ProjectCaptureFlow
         catch (Exception ex)
         {
             _show("Write failed", "Capture succeeded but the file could not be written.\n\n" + Describe(ex, choices));
-            return;
+            return false;
         }
 
         _show("Captured", Report(attempt, choices, path));
+        return true;
     }
 
     /// <summary>Null when the limit passed first.</summary>
@@ -210,9 +212,9 @@ internal sealed class ProjectCaptureFlow
     }
 
     /// <summary>Replaces characters a file name cannot hold.</summary>
-    private static string SanitizeFileName(string? name)
+    internal static string SanitizeFileName(string? name, string fallback)
     {
-        if (string.IsNullOrEmpty(name)) return FallbackName;
+        if (string.IsNullOrEmpty(name)) return fallback;
 
         var builder = new StringBuilder(name!.Length);
         char[] invalid = Path.GetInvalidFileNameChars();
@@ -220,7 +222,7 @@ internal sealed class ProjectCaptureFlow
             builder.Append(Array.IndexOf(invalid, c) >= 0 ? '_' : c);
 
         string result = builder.ToString().Trim();
-        return result.Length == 0 ? FallbackName : result;
+        return result.Length == 0 ? fallback : result;
     }
 
     private static string Count(int value) => value.ToString(CultureInfo.InvariantCulture);

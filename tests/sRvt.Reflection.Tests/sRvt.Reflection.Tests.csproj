@@ -20,6 +20,7 @@
         <PackageReference Include="PolySharp" Version="1.14.*" PrivateAssets="all" />
         <ProjectReference Include="..\..\source\sRvt.Reflection\sRvt.Reflection.csproj" />
         <ProjectReference Include="..\..\source\sRvt.Model\sRvt.Model.csproj" />
+        <ProjectReference Include="..\..\source\sRvt.Compare\sRvt.Compare.csproj" />
     </ItemGroup>
 
     <!-- Geometry hashes must be identical on both runtimes, and sRvt.Model.Tests runs on net8.0 only. -->
@@ -76,12 +77,14 @@
         <Compile Include="..\..\source\sRvt.Addin\Dev\HarnessQueryAttribute.cs" Link="Linked\HarnessQueryAttribute.cs" />
     </ItemGroup>
 
-    <!-- CaptureChoicesTests, ProjectCaptureFlowTests: the part of the add-in's Capture Document that needs
+    <!-- CaptureChoicesTests, ProjectCaptureFlowTests, FamilyCaptureFlowTests, FolderCaptureTests: the part of the add-in's Capture Document that needs
          neither Revit nor WinForms. -->
     <ItemGroup>
         <Compile Include="..\..\source\sRvt.Addin\CaptureChoices.cs" Link="Linked\CaptureChoices.cs" />
         <Compile Include="..\..\source\sRvt.Addin\ProjectCaptureAttempt.cs" Link="Linked\ProjectCaptureAttempt.cs" />
         <Compile Include="..\..\source\sRvt.Addin\ProjectCaptureFlow.cs" Link="Linked\ProjectCaptureFlow.cs" />
+        <Compile Include="..\..\source\sRvt.Addin\FamilyCaptureFlow.cs" Link="Linked\FamilyCaptureFlow.cs" />
+        <Compile Include="..\..\source\sRvt.Addin\FolderCapture.cs" Link="Linked\FolderCapture.cs" />
         <Compile Include="..\..\source\sRvt.Addin\ProjectFileName.cs" Link="Linked\ProjectFileName.cs" />
         <Compile Include="..\..\source\sRvt.Addin\EarlierIndex.cs" Link="Linked\EarlierIndex.cs" />
         <Compile Include="..\..\source\sRvt.Addin\ExceptionText.cs" Link="Linked\ExceptionText.cs" />
