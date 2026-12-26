@@ -20,8 +20,8 @@ namespace sRvt.Addin;
 /// </summary>
 /// <remarks>
 /// <para>
-/// <see cref="FolderCapturePlan"/> finds the files and <see cref="FolderCaptureRun"/> has the order and the report. Projects go
-/// through <see cref="ProjectCaptureFlow"/>, so they pass the same checks as an open one. <see cref="CaptureOptionsDialog"/>
+/// <see cref="FolderCapturePlan"/> finds the files and <see cref="FolderCaptureRun"/> has the order and the report. Each goes
+/// through <see cref="ProjectCaptureFlow"/> or <see cref="FamilyCaptureFlow"/>, so they pass the same checks as an open one. <see cref="CaptureOptionsDialog"/>
 /// asks once what to read, for all of them.
 /// </para>
 /// <para>
@@ -182,11 +182,13 @@ internal static class FolderCaptureRunner
 
     private static (FolderCaptureOutcome, string?) CaptureFamily(Document document, string target, CaptureChoices choices)
     {
-        if (SerializeRunner.TryCapture(document, choices.ToFamilyScope(), out string? error) is not { } captured)
-            return (FolderCaptureOutcome.Failed, error ?? "The family document could not be read.");
-
-        RunOutcome outcome = SerializeRunner.WriteAndReport(captured, target);
-        return outcome.Ok && outcome.Verified ? (FolderCaptureOutcome.Captured, null) : (FolderCaptureOutcome.Failed, outcome.Instruction + "\n" + outcome.Report);
+        string? shown = null;
+        bool written = new FamilyCaptureFlow(
+            () => choices,
+            scope => FamilyDocumentReader.Read(document, scope),
+            _ => target,
+            (instruction, content) => shown = instruction + "\n" + content).Run();
+        return written ? (FolderCaptureOutcome.Captured, null) : (FolderCaptureOutcome.Failed, shown);
     }
 
     private static (FolderCaptureOutcome, string?) CaptureProject(Document document, string target, CaptureChoices choices)

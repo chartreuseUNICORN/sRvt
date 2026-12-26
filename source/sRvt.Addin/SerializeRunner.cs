@@ -13,17 +13,14 @@ using sRvt.Serialization;
 namespace sRvt.Addin;
 
 /// <summary>
-/// The whole family capture operation with no user interface: capture the document, write canonical
+/// The whole family capture operation with no user interface, for a program that drives it: capture the document, write canonical
 /// JSON, read it back, diff it, and report what happened — including which assemblies actually served
 /// the run.
 /// </summary>
 /// <remarks>
-/// Split out of the ribbon command (now <see cref="Commands.CaptureDocumentCommand"/>, through
-/// <see cref="CaptureRunner"/>) so the same work has two entry points that cannot drift: the ribbon
-/// button, which wraps this in a save dialog and a TaskDialog, and
-/// <see cref="Dev.SerializeHeadlessCommand"/>, which the hot-reload harness drives unattended. A
-/// dialog-free path is what lets an agent iterate against a live Revit session; a shared runner is
-/// what stops the two paths measuring different things.
+/// Used by <see cref="Dev.SerializeHeadlessCommand"/>, which the hot-reload harness drives unattended. The ribbon button
+/// goes through <see cref="FamilyCaptureFlow"/>, which has the steps of a project capture. Both read with
+/// <see cref="FamilyDocumentReader"/>, write with <see cref="CanonicalJson"/> and check with the same comparison.
 /// </remarks>
 internal static class SerializeRunner
 {
@@ -32,18 +29,10 @@ internal static class SerializeRunner
     /// <paramref name="error"/>. Never throws.
     /// </summary>
     /// <remarks>
-    /// Kept separate from <see cref="WriteAndReport"/> because the ribbon path must know the captured
-    /// family name before it can suggest a filename in the save dialog. Folding the two together
-    /// would force that dialog to guess the name from the document path instead. The behaviour now
-    /// lives in <see cref="FamilyDocumentReader.TryRead"/> — it moved out with the capture engine —
-    /// and this stays as the name the add-in's two entry points already call.
+    /// Kept separate from <see cref="WriteAndReport"/> because the caller names the file after the captured family.
     /// </remarks>
     public static FamilyReference? TryCapture(Document doc, out string? error) =>
-        TryCapture(doc, null, out error);
-
-    /// <summary>As the other overload, for what <paramref name="scope"/> asks for. Null for everything.</summary>
-    public static FamilyReference? TryCapture(Document doc, CaptureScope? scope, out string? error) =>
-        FamilyDocumentReader.TryRead(doc, scope, out error);
+        FamilyDocumentReader.TryRead(doc, out error);
 
     /// <summary>
     /// Writes <paramref name="captured"/> to <paramref name="outputPath"/> as canonical JSON, then
@@ -67,14 +56,13 @@ internal static class SerializeRunner
 
         try
         {
-            string report = BuildReport(captured, outputPath, out bool verified);
-            return RunOutcome.Succeeded("Serialized", report, verified);
+            return RunOutcome.Succeeded("Serialized", BuildReport(captured, outputPath));
         }
         catch (Exception ex)
         {
             // An older sRvt.Model can lack a member the report uses. The file is there all the same.
             return RunOutcome.Succeeded("Serialized",
-                "Wrote " + outputPath + "\n\nThe report could not be made.\n\n" + ExceptionText.For(ex), verified: false);
+                "Wrote " + outputPath + "\n\nThe report could not be made.\n\n" + ExceptionText.For(ex));
         }
     }
 
@@ -82,9 +70,8 @@ internal static class SerializeRunner
     /// Re-read the file just written and diff it against the in-memory capture. Any difference is a
     /// real defect — the same model serialized and deserialized must compare equal.
     /// </summary>
-    private static string BuildReport(FamilyReference captured, string path, out bool verified)
+    private static string BuildReport(FamilyReference captured, string path)
     {
-        verified = false;
         var report = new StringBuilder();
         report.Append("Wrote ").AppendLine(path);
         report.AppendLine();
@@ -98,7 +85,6 @@ internal static class SerializeRunner
             FamilyReference reread = FamRefReader.ReadFile(path);
             FamilyDiffResult diff = FamilyDiffEngine.Compare(captured, reread);
 
-            verified = !diff.HasChanges;
             report.AppendLine(diff.HasChanges
                 ? "ROUND TRIP FAILED — the file does not read back as what was captured:"
                 : "Round trip verified: the file reads back identical to what was captured.");
@@ -137,6 +123,21 @@ internal static class SerializeRunner
         AppendAssemblyProvenance(report);
 
         return report.ToString();
+    }
+
+    /// <summary>Which assemblies are in use, for the details of a dialog. Never throws.</summary>
+    public static string Provenance()
+    {
+        try
+        {
+            var report = new StringBuilder();
+            AppendAssemblyProvenance(report);
+            return report.ToString();
+        }
+        catch (Exception ex)
+        {
+            return "Which assemblies are in use could not be read.\n\n" + ExceptionText.For(ex);
+        }
     }
 
     /// <summary>
@@ -401,25 +402,20 @@ internal static class SerializeRunner
 /// </summary>
 internal sealed class RunOutcome
 {
-    private RunOutcome(bool ok, string instruction, string report, bool verified)
+    private RunOutcome(bool ok, string instruction, string report)
     {
         Ok = ok;
-        Verified = verified;
         Instruction = instruction;
         Report = report;
     }
 
     public bool Ok { get; }
-
-    /// <summary>Whether the written file was read back and is what was captured.</summary>
-    public bool Verified { get; }
-
     public string Instruction { get; }
     public string Report { get; }
 
-    public static RunOutcome Succeeded(string instruction, string report, bool verified) =>
-        new RunOutcome(true, instruction, report, verified);
+    public static RunOutcome Succeeded(string instruction, string report) =>
+        new RunOutcome(true, instruction, report);
 
     public static RunOutcome Failed(string instruction, string report) =>
-        new RunOutcome(false, instruction, report, false);
+        new RunOutcome(false, instruction, report);
 }

@@ -63,6 +63,8 @@ Open a project or family and press **Capture Document**. A family is written to 
 - **Extras, for a project, off by default:** Revit's warnings, the elements each view shows, graphic overrides, and schedule text.
 - **What to remove, for a project:** client, people, paths, location and similar fields.
 
+The capture is read and checked before you are asked where to save it, and the last dialog reports what was written.
+
 The result for a project is a `.project.zip` with one JSON file per class, or a single `.project.json`.
 
 With no document open, **Capture Document** asks for a source and a destination folder instead, and captures every `.rfa` and `.rvt`

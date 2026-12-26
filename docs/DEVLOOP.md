@@ -286,7 +286,7 @@ Both were measured on Revit 2024 within an hour. In the first case every assembl
 `…\Addins\2024\sRfa.Addin` while only the add-in itself sat in temp.
 
 **So the protocol for a deployment check is: after starting Revit, press Capture Document (with a
-family open) on the ribbon BEFORE any `reload-run`.** That makes the manifest-loaded add-in resolve the shared assemblies
+family or project open) on the ribbon BEFORE any `reload-run`, and unfold the details of its report.** That makes the manifest-loaded add-in resolve the shared assemblies
 from its own folder; they then stay loaded, and every later `reload-run` reports them. Skipping the
 step does not produce a wrong answer — it produces a *different question's* answer, which is worse.
 

@@ -44,8 +44,6 @@ namespace sRvt.Addin;
 /// </remarks>
 internal static class CaptureRunner
 {
-    private const string FamilyExtension = ".family.json";
-
     /// <summary>Capture the active document, or a folder when there is none, and report. Never throws.</summary>
     public static void Run(UIApplication application)
     {
@@ -67,28 +65,12 @@ internal static class CaptureRunner
         }
     }
 
-    private static void RunFamily(Document doc)
-    {
-        CaptureChoices? choices = CaptureOptionsDialog.Ask(ForFamilies(new CaptureChoices()),
-            () => InventoryReader.Read(doc, doc.ActiveView, FamilyDocumentReader.Reads));
-        if (choices is null) return; // cancelled
-
-        FamilyReference? captured = SerializeRunner.TryCapture(doc, choices.ToFamilyScope(), out string? error);
-        if (captured is null)
-        {
-            Show("Capture failed", error ?? "The family document could not be read.");
-            return;
-        }
-
-        string? path = AskWhereToSave(
-            captured.FamilyName, "family", FamilyExtension, doc,
-            "Save canonical family JSON",
-            "Canonical family JSON (*.json)|*.json|All files (*.*)|*.*");
-        if (path is null) return; // cancelled
-
-        RunOutcome outcome = SerializeRunner.WriteAndReport(captured, path);
-        Show(outcome.Instruction, $"Read: {choices.ScopeText}\nGeometry: {choices.ShapesText}\n\n{outcome.Report}");
-    }
+    private static void RunFamily(Document doc) =>
+        new FamilyCaptureFlow(
+            () => CaptureOptionsDialog.Ask(ForFamilies(new CaptureChoices()), () => InventoryReader.Read(doc, doc.ActiveView, FamilyDocumentReader.Reads)),
+            scope => FamilyDocumentReader.Read(doc, scope),
+            suggested => AskWhereToSaveFamily(suggested, doc),
+            ShowWithAssemblies).Run();
 
     /// <summary>
     /// What the choices for families alone start with. They test each shape, as every family capture did before there was a choice.
@@ -107,7 +89,7 @@ internal static class CaptureRunner
             (ScopeManifest manifest, NodeSpool nodes, CancellationToken cancellation, out List<string> rootFailures) =>
                 ProjectCapture.Capture(doc, manifest, UtcNowInSeconds(), nodes, null, out _, out rootFailures, cancellation),
             suggested => AskWhereToSaveProject(suggested, doc),
-            Show).Run();
+            ShowWithAssemblies).Run();
 
     internal static DateTime UtcNowInSeconds()
     {
@@ -115,15 +97,14 @@ internal static class CaptureRunner
         return new DateTime(now.Ticks - now.Ticks % TimeSpan.TicksPerSecond, DateTimeKind.Utc);
     }
 
-    private static string? AskWhereToSave(string? name, string fallbackName, string extension, Document doc,
-        string title, string filter)
+    private static string? AskWhereToSaveFamily(string name, Document doc)
     {
         using var dialog = new WinForms.SaveFileDialog
         {
-            Title = title,
-            FileName = (string.IsNullOrEmpty(name) ? fallbackName : name!) + extension,
+            Title = "Save family capture",
+            FileName = name + FolderCapturePlan.FamilyExtension,
             DefaultExt = "json",
-            Filter = filter,
+            Filter = "Family capture (*.json)|*.json|All files (*.*)|*.*",
             OverwritePrompt = true,
             AddExtension = true,
         };
@@ -175,12 +156,18 @@ internal static class CaptureRunner
         return dialog.ShowDialog() == WinForms.DialogResult.OK;
     }
 
-    private static void Show(string instruction, string content)
+    /// <summary>Also says, when unfolded, which copies of the shared assemblies are in use (<see cref="SerializeRunner.Provenance"/>).</summary>
+    private static void ShowWithAssemblies(string instruction, string content) => Show(instruction, content, SerializeRunner.Provenance());
+
+    private static void Show(string instruction, string content) => Show(instruction, content, null);
+
+    private static void Show(string instruction, string content, string? details)
     {
         new TaskDialog("sRvt")
         {
             MainInstruction = instruction,
             MainContent = content,
+            ExpandedContent = details ?? "",
         }.Show();
     }
 }
